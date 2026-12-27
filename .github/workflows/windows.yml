@@ -51,6 +51,9 @@ jobs:
             target: aarch64-pc-windows-msvc
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
     env:
       RUSTUP_TOOLCHAIN: stable-${{ matrix.target }}
       WINDOWS_RELEASE_VERSION: ${{ needs.prepare.outputs.version }}
