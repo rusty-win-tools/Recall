@@ -1,5 +1,5 @@
 <p align="center"><img src="docs/images/banner.svg" width="100%" alt="Recall illustrated with a pinned command, a picture and a file list"></p>
-<h1 align="center">Recall</h1>
+<h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Recall</h1>
 <p align="center">Find something you copied earlier, or keep a snippet ready for next time.</p>
 <p align="center"><a href="https://github.com/rusty-win-tools/Recall/actions/workflows/windows.yml?query=branch%3Amain">Windows downloads</a> &middot; <a href="#shortcuts">Shortcuts</a> &middot; <a href="#privacy-and-retention">Privacy</a> &middot; <a href="#build-from-source">Build</a></p>
 

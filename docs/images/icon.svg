@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>Recall</title>
+  <rect width="64" height="64" rx="14" fill="#111a28"/>
+  <path d="M21 17H14V53H49V17H42M23 12H40V21H23ZM23 32H40M23 41H34" fill="none" stroke="#5fe6c5" stroke-width="4.3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
