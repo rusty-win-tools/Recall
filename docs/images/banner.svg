@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 336" width="1200" height="336" font-family="Segoe UI, Arial, sans-serif" fill="#f0f5fc">
+  <title>Recall clipboard library</title>
+  <desc>Illustration of a pinned build command beside an image and a file list, with the snippet ready to copy.</desc>
+  <defs>
+    <linearGradient id="sky" x2="1" y2="1">
+      <stop stop-color="#134946"/><stop offset=".6" stop-color="#133041"/><stop offset="1" stop-color="#175e54"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="336" rx="24" fill="url(#sky)"/>
+  <g fill="none" stroke="#60e6c4" stroke-opacity=".23">
+    <circle cx="50" cy="336" r="300"/><circle cx="50" cy="336" r="265"/><circle cx="50" cy="336" r="230"/>
+    <circle cx="1180" cy="0" r="285"/><circle cx="1180" cy="0" r="250"/><circle cx="1180" cy="0" r="215"/>
+  </g>
+  <rect x="70" y="28" width="1060" height="280" rx="20" fill="#090e17" stroke="#51807e"/>
+  <path d="M109 52h-7v28h28V52h-7m-14-4h14v7h-14zM110 64h12m-12 7h8" fill="none" stroke="#60e6c4" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="150" y="71" font-size="24" font-weight="600">Recall</text>
+  <text x="246" y="70" font-size="19" fill="#a9bad0">All history</text>
+  <rect x="963" y="46" width="141" height="35" rx="8" fill="#182436"/>
+  <text x="1034" y="70" font-size="17" text-anchor="middle">Ctrl + Alt + V</text>
+  <rect x="96" y="96" width="454" height="58" rx="10" fill="#1a363c"/>
+  <rect x="96" y="106" width="4" height="38" rx="2" fill="#60e6c4"/>
+  <g fill="#111a28">
+    <rect x="96" y="160" width="454" height="58" rx="10"/><rect x="96" y="224" width="454" height="58" rx="10"/>
+    <rect x="566" y="96" width="538" height="186" rx="14" stroke="#29394f"/>
+  </g>
+  <g font-size="20" font-weight="600">
+    <text x="118" y="132" fill="#60e6c4">Release command</text>
+    <text x="118" y="196">Cover art</text><text x="118" y="260">Project notes</text>
+    <text x="592" y="137">Release command</text>
+  </g>
+  <g text-anchor="end" font-size="17" fill="#a9bad0">
+    <text x="528" y="131">Pinned snippet</text><text x="528" y="195">Image</text><text x="528" y="259">Files</text>
+  </g>
+  <text x="592" y="186" font-size="22" font-family="Consolas, monospace" fill="#60e6c4">cargo build --release --locked</text>
+  <rect x="592" y="219" width="96" height="40" rx="8" fill="#60e6c4"/>
+  <text x="640" y="246" text-anchor="middle" font-size="19" font-weight="600" fill="#090e17">Copy</text>
+  <text x="716" y="246" font-size="18" fill="#a9bad0">Unpin</text><text x="802" y="246" font-size="18" fill="#a9bad0">Edit</text>
+</svg>

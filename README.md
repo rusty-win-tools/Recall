@@ -1,15 +1,73 @@
-# Recall
+<p align="center"><img src="docs/images/banner.svg" width="100%" alt="Recall illustrated with a pinned command, a picture and a file list"></p>
+<h1 align="center">Recall</h1>
+<p align="center">Find something you copied earlier, or keep a snippet ready for next time.</p>
+<p align="center"><a href="https://github.com/rusty-win-tools/Recall/actions/workflows/windows.yml?query=branch%3Amain">Windows downloads</a> &middot; <a href="#shortcuts">Shortcuts</a> &middot; <a href="#privacy-and-retention">Privacy</a> &middot; <a href="#build-from-source">Build</a></p>
 
-A local clipboard library for Windows 10/11 x64. Open `Recall.exe`, choose **Enable capture**, then copy text, an image or files in another application. **Ctrl+Alt+V** returns to Recall while it is running. Use **Ctrl+F** to search names, text and paths, arrows to select, and Enter or double-click to copy. Paste in the receiving app with **Ctrl+V**. Right-click an entry to pin, rename or remove it.
+Recall is a native Rust clipboard library for Windows 10 and 11. Search text,
+preview an image or copy a group of files again without retracing your steps
+through File Explorer. Everything stays on this PC.
 
-**New snippet** works even with capture off. Privacy controls the saved capture preference, retention (1, 7 or 30 days), and clearing unpinned history. Closing the app stops listening. **Ctrl+B** toggles the icon rail.
+## Get Recall
 
-## What is stored
+Sign in with repository access and open the newest successful
+[Windows build](https://github.com/rusty-win-tools/Recall/actions/workflows/windows.yml?query=branch%3Amain).
+Under **Artifacts**, download `Recall-windows-x64.zip` for Intel or AMD,
+or `Recall-windows-arm64.zip` for Windows on Arm. Extract it and open `Recall.exe`.
 
-The library is stored under `%LOCALAPPDATA%\Recall\History` using Windows per-user DPAPI. This protects data at rest, not against programs running as you. File entries are paths, not copies of files. Removing an entry does not change the system clipboard. Capture starts off; pause before copying sensitive material. Explicit Windows history exclusions are respected, but not every app sets them.
+**Capture starts off.** Try **New snippet** first: give a command or a reply a
+name, save it, then press Enter to put it on the clipboard. Snippets work even
+if you never turn on capture.
 
-Limits: 200 entries, 64 MiB encrypted storage, 1 MiB text, 256 paths, 12 megapixels and 16 MiB encoded PNG per image. Old unpinned history expires first. Pins and snippets are never automatically deleted; remove some if the library is full.
+## Find a copy
 
-## Build
+Choose **Enable capture** and copy something in another app. Return to Recall,
+type a few words and use the preview to check the match. **All history** searches
+labels, text and file paths. Narrow it to **Text**, **Images**, **Files** or
+**Snippets** in the sidebar.
 
-Use stable Rust (MSVC x64), Visual Studio C++ Build Tools and a Windows SDK. From this repository run `.\release.ps1` in PowerShell. It checks formatting, runs tests and Clippy, then builds and verifies `dist\Recall-windows-x64.zip`. The tokenized `ui` crate is included; no other application is needed.
+Right-click an item to pin it, rename it or remove it. Edit a snippet in place.
+Copying restores the full text even when the preview is shortened. File entries
+remember paths, not the files themselves, so the originals must still be there.
+
+## Shortcuts
+
+| Keys | Action |
+| --- | --- |
+| <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>V</kbd> | Bring Recall back while it is running. |
+| <kbd>Ctrl</kbd> + <kbd>F</kbd> | Focus search. |
+| <kbd>Up</kbd> / <kbd>Down</kbd> | Move through the matches. |
+| <kbd>Enter</kbd> or double-click | Copy the selected item. |
+| <kbd>Ctrl</kbd> + <kbd>V</kbd> | Paste in the destination app. |
+| <kbd>Ctrl</kbd> + <kbd>B</kbd> | Collapse or expand the sidebar. |
+
+## Privacy and retention
+
+Use **Privacy** to pause capture, choose 1, 7 or 30 days of history, or clear
+unpinned entries. Closing Recall stops listening. Recall remembers the capture
+setting and respects explicit Windows history exclusions, but not every app
+marks sensitive copies. Pause capture before copying anything you want to exclude.
+
+Saved items in `%LOCALAPPDATA%\Recall\History` use Windows DPAPI for the current
+user. This protects stored data, not access by programs running as you.
+Removing an entry does not change the system clipboard or delete an original file.
+
+| Limit | Capacity |
+| --- | --- |
+| Library | 200 entries, 64 MiB of encrypted storage |
+| Text or file list | 1 MiB of text or 256 paths |
+| Image | 12 megapixels and 16 MiB of encoded PNG |
+
+Old unpinned history expires first. Pins and snippets survive cleanup; if they
+fill the library, remove some manually.
+
+## Build from source
+
+Install [stable Rust](https://rustup.rs) with rustfmt and Clippy, the Visual
+Studio C++ desktop tools for your CPU and the Windows SDK. Run `.\release.ps1`
+in PowerShell. It checks formatting, runs tests and Clippy, then verifies
+the executable and `dist\Recall-windows-<arch>.zip`. The `ui` crate is included.
+
+The default is native. For a cross-build, install the other MSVC libraries
+and Rust target, then add `-Architecture arm64` or `-Architecture x64`.
+Cross-builds compile tests without running them. Every push to `main` runs
+the tests on both native Windows architectures in GitHub Actions.
