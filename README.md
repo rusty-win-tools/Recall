@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/images/banner.svg" width="100%" alt="Recall illustrated with a pinned command, a picture and a file list"></p>
 <h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Recall</h1>
 <p align="center">Find something you copied earlier, or keep a snippet ready for next time.</p>
-<p align="center"><a href="https://github.com/rusty-win-tools/Recall/actions/workflows/windows.yml?query=branch%3Amain">Windows downloads</a> &middot; <a href="#shortcuts">Shortcuts</a> &middot; <a href="#privacy-and-retention">Privacy</a> &middot; <a href="#build-from-source">Build</a></p>
+<p align="center"><a href="https://github.com/rusty-win-tools/Recall/releases/latest">Windows downloads</a> &middot; <a href="#shortcuts">Shortcuts</a> &middot; <a href="#privacy-and-retention">Privacy</a> &middot; <a href="#build-from-source">Build</a></p>
 
 Recall is a native Rust clipboard library for Windows 10 and 11. Search text,
 preview an image or copy a group of files again without retracing your steps
@@ -9,10 +9,11 @@ through File Explorer. Everything stays on this PC.
 
 ## Get Recall
 
-Sign in with repository access and open the newest successful
-[Windows build](https://github.com/rusty-win-tools/Recall/actions/workflows/windows.yml?query=branch%3Amain).
-Under **Artifacts**, download `Recall-windows-x64.zip` for Intel or AMD,
-or `Recall-windows-arm64.zip` for Windows on Arm. Extract it and open `Recall.exe`.
+Sign in with repository access and download the portable ZIP for
+[Intel or AMD (x64)](https://github.com/rusty-win-tools/Recall/releases/latest/download/Recall-windows-x64.zip)
+or [Windows on Arm (ARM64)](https://github.com/rusty-win-tools/Recall/releases/latest/download/Recall-windows-arm64.zip).
+Extract it and open `Recall.exe`. The [latest release](https://github.com/rusty-win-tools/Recall/releases/latest)
+also includes standalone executables and `SHA256SUMS.txt`.
 
 **Capture starts off.** Try **New snippet** first: give a command or a reply a
 name, save it, then press Enter to put it on the clipboard. Snippets work even
@@ -69,5 +70,7 @@ the executable and `dist\Recall-windows-<arch>.zip`. The `ui` crate is included.
 
 The default is native. For a cross-build, install the other MSVC libraries
 and Rust target, then add `-Architecture arm64` or `-Architecture x64`.
-Cross-builds compile tests without running them. Every push to `main` runs
-the tests on both native Windows architectures in GitHub Actions.
+Cross-builds compile tests without running them. GitHub Actions checks pull
+requests and `main` on both native architectures. Passing `main` builds publish
+a versioned GitHub Release. [Microsoft Store packaging and submission](https://github.com/rusty-win-tools/Recall/blob/main/store/README.md)
+use the same verified binaries.
