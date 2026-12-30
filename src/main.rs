@@ -1,8 +1,12 @@
-#![windows_subsystem = "windows"]
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod clipboard;
 mod library;
+mod smart;
+mod smart_view;
 use library::{Command, Content, Entry, Update, Updates};
 use pulse_ui::{self as p, eframe, egui::*, native};
+use smart::Destination;
+use smart_view::SmartDialog;
 use std::{
     path::Path,
     sync::{
@@ -24,6 +28,7 @@ const PAGES: [(&str, &str); 7] = [
 enum Dialog {
     Edit(Option<u64>, String, Option<String>),
     Delete(Option<u64>),
+    Smart(SmartDialog),
 }
 struct Recall {
     shell: p::Shell,
@@ -35,6 +40,7 @@ struct Recall {
     rx: Arc<Updates>,
     worker: Option<std::thread::JoinHandle<()>>,
     hotkey: Option<native::Hotkey>,
+    suggestion: Option<Destination>,
     items: Vec<Arc<Entry>>,
     shown: Arc<[Arc<Entry>]>,
     filter: Option<(usize, String)>,
@@ -74,6 +80,7 @@ impl Recall {
             rx,
             worker,
             hotkey,
+            suggestion: None,
             items: Vec::new(),
             shown: Arc::default(),
             filter: None,
@@ -92,10 +99,26 @@ impl Recall {
             self.shell.notice("Library busy. Try the action again.");
         }
     }
-    fn action(&mut self, ui: &mut Ui, item: &Entry, menu: bool) {
+    fn smart_paste(&mut self, item: &Arc<Entry>) {
+        if item.content.text().is_some() {
+            self.dialog = Some(Dialog::Smart(SmartDialog::new(
+                item.clone(),
+                self.suggestion,
+                &self.tx,
+            )));
+        }
+    }
+    fn action(&mut self, ui: &mut Ui, item: &Arc<Entry>, menu: bool) {
         let mut close = true;
         if p::primary(ui, self.shell.t, "Copy").clicked() {
             self.send(Command::Copy(item.id));
+        } else if item.content.text().is_some()
+            && ui
+                .button("Smart Paste…")
+                .on_hover_text("Preview for Outlook, Word, Excel or chat   Ctrl+Enter")
+                .clicked()
+        {
+            self.smart_paste(item);
         } else if ui
             .button(if item.pinned { "Unpin" } else { "Pin" })
             .clicked()
@@ -139,8 +162,10 @@ impl Recall {
             Dialog::Delete(None) => "Clear unpinned history?",
             Dialog::Edit(_, _, Some(_)) => "Snippet",
             Dialog::Edit(..) => "Item name",
+            Dialog::Smart(_) => "Smart Paste",
         };
         let closed = p::dialog(ctx, t, title, |ui| match &mut dialog {
+            Dialog::Smart(smart) => smart.show(ui, t, &self.tx),
             Dialog::Delete(id) => {
                 ui.label("This removes local copies from Recall. Original files and the Windows clipboard are unchanged.");
                 if id.is_none() {
@@ -199,7 +224,7 @@ impl Recall {
             self.dialog = Some(dialog);
         }
     }
-    fn preview(&mut self, ui: &mut Ui, item: &Entry) {
+    fn preview(&mut self, ui: &mut Ui, item: &Arc<Entry>) {
         let t = self.shell.t;
         p::panel(ui, t, |ui| {
             ui.horizontal(|ui| {
@@ -269,6 +294,9 @@ impl Recall {
 
     fn history(&mut self, ui: &mut Ui) {
         let t = self.shell.t;
+        let smart = self.dialog.is_none()
+            && !Popup::is_any_open(ui.ctx())
+            && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
         let r = p::filter_bar(
             ui,
             t,
@@ -326,7 +354,8 @@ impl Recall {
             .position(|i| Some(i.id) == self.selected)
             .unwrap_or(0);
         let mut scroll = false;
-        if self.dialog.is_none() {
+        let mut enter = false;
+        if self.dialog.is_none() && !Popup::is_any_open(ui.ctx()) {
             let keys = ui.input(|i| {
                 (
                     i.key_pressed(Key::ArrowUp),
@@ -342,8 +371,10 @@ impl Recall {
                 index = (index + 1).min(items.len() - 1);
                 scroll = true;
             }
-            if keys.2 {
-                self.send(Command::Copy(items[index].id));
+            if smart {
+                self.smart_paste(&items[index]);
+            } else {
+                enter = keys.2;
             }
         }
         ui.columns(2, |cols| {
@@ -381,6 +412,10 @@ impl Recall {
                 ));
             }
             self.preview(&mut cols[1], item);
+            // Enter may have activated a focused Smart Paste button instead of the list.
+            if enter && self.dialog.is_none() {
+                self.send(Command::Copy(item.id));
+            }
         });
     }
 }
@@ -409,6 +444,11 @@ impl eframe::App for Recall {
                     self.days = days;
                 }
                 Update::Notice(s) => self.shell.notice(s),
+                Update::SmartPreview(item, destination, result) => {
+                    if let Some(Dialog::Smart(dialog)) = &mut self.dialog {
+                        dialog.receive(&item, destination, result);
+                    }
+                }
                 Update::Preview(id, image) => {
                     if !minimized && self.page != 6 && self.selected == Some(id) {
                         self.picture = Some((
@@ -426,12 +466,8 @@ impl eframe::App for Recall {
             self.picture = None;
             return;
         }
-        if self
-            .hotkey
-            .as_ref()
-            .and_then(native::Hotkey::take)
-            .is_some()
-        {
+        if let Some(previous) = self.hotkey.as_ref().and_then(native::Hotkey::take) {
+            self.suggestion = Destination::from_window(previous);
             self.page = 0;
             self.search.clear();
             self.focus_search = true;

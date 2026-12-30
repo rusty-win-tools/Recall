@@ -1,4 +1,4 @@
-use crate::{Command, Content};
+use crate::{Command, Content, smart::Prepared};
 use anyhow::{Context, Result, bail, ensure};
 use image::{DynamicImage, ImageDecoder, ImageFormat, codecs::bmp::BmpDecoder};
 use std::{
@@ -123,6 +123,7 @@ struct Formats {
     excluded: [u32; 3],
     history: u32,
     png: u32,
+    html: u32,
 }
 fn formats() -> &'static Formats {
     static IDS: std::sync::OnceLock<Formats> = std::sync::OnceLock::new();
@@ -135,6 +136,7 @@ fn formats() -> &'static Formats {
         .map(format),
         history: format("CanIncludeInClipboardHistory"),
         png: format("PNG"),
+        html: format("HTML Format"),
     })
 }
 
@@ -269,6 +271,27 @@ fn utf16(text: &str) -> Vec<u8> {
         .collect()
 }
 
+fn cf_html(fragment: &str) -> Vec<u8> {
+    const START: &str = "<html><head><meta charset=\"utf-8\"></head><body><!--StartFragment-->";
+    const END: &str = "<!--EndFragment--></body></html>";
+    let header = |html, end, first, last| {
+        format!(
+            "Version:1.0\r\nStartHTML:{html:010}\r\nEndHTML:{end:010}\r\n\
+             StartFragment:{first:010}\r\nEndFragment:{last:010}\r\n"
+        )
+    };
+    // CF_HTML counts UTF-8 bytes from the start of the header, excluding the trailing NUL.
+    let html = header(0, 0, 0, 0).len();
+    let first = html + START.len();
+    let last = first + fragment.len();
+    let mut data = header(html, last + END.len(), first, last);
+    data.push_str(START);
+    data.push_str(fragment);
+    data.push_str(END);
+    data.push('\0');
+    data.into_bytes()
+}
+
 fn file_drop(paths: &[String]) -> Vec<u8> {
     let mut data = [20u32, 0, 0, 0, 1]
         .into_iter()
@@ -311,6 +334,31 @@ impl Drop for Block {
             }
         }
     }
+}
+
+pub fn copy_smart(data: &Prepared, hwnd: isize) -> Result<()> {
+    let text = Block::new(&utf16(&data.plain))?;
+    let rich = data
+        .html
+        .as_deref()
+        .map(|html| {
+            ensure!(
+                formats().html != 0,
+                "Windows HTML format is unavailable. Use Copy instead."
+            );
+            Block::new(&cf_html(html))
+        })
+        .transpose()?;
+    let _open = Open::new(hwnd)?;
+    ensure!(unsafe { EmptyClipboard() } != 0, "Clipboard is busy.");
+    // Publish the most descriptive format first, while still offering text on HTML failure.
+    let html_result = rich.map(|block| block.publish(formats().html));
+    text.publish(CF_UNICODETEXT as u32)
+        .context("Windows rejected the plain-text clipboard format.")?;
+    if let Some(result) = html_result {
+        result.context("Copied plain text only. Windows rejected HTML.")?;
+    }
+    Ok(())
 }
 
 pub fn copy(content: &Content, hwnd: isize) -> Result<()> {
@@ -381,6 +429,47 @@ pub fn protect(bytes: &[u8], encrypt: bool) -> Result<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn office_clipboard_offsets_and_utf16_fallback_round_trip_unicode() {
+        let data = crate::smart::prepare(
+            "## Résumé 📝\n\nProduct | Cost\n---|---\n東京 | €42",
+            crate::smart::Destination::Outlook,
+        )
+        .unwrap();
+        let fragment = data.html.unwrap();
+        let bytes = cf_html(&fragment);
+        let packet = std::str::from_utf8(&bytes).unwrap();
+        let offset = |name: &str| -> usize {
+            packet
+                .lines()
+                .find_map(|line| line.strip_prefix(name))
+                .unwrap()
+                .parse()
+                .unwrap()
+        };
+        let start = offset("StartHTML:");
+        let end = offset("EndHTML:");
+        let first = offset("StartFragment:");
+        let last = offset("EndFragment:");
+        assert!(packet[start..first].starts_with("<html>"));
+        assert!(packet[start..first].ends_with("<!--StartFragment-->"));
+        assert_eq!(&bytes[first..last], fragment.as_bytes());
+        assert_eq!(&packet[last..end], "<!--EndFragment--></body></html>");
+        assert_eq!(&bytes[end..], &[0]);
+        let fallback = utf16(&data.plain);
+        let units = fallback
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .copied()
+            .map(u16::from_le_bytes)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            String::from_utf16(&units).unwrap(),
+            "Résumé 📝\r\n\r\nProduct\tCost\r\n東京\t€42\0"
+        );
+    }
 
     #[test]
     fn a_burst_only_schedules_the_newest_copy_and_recovers_from_a_full_channel() {

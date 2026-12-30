@@ -1,4 +1,7 @@
-use crate::clipboard;
+use crate::{
+    clipboard,
+    smart::{self, Destination, Prepared},
+};
 use anyhow::{Result, ensure};
 use chrono::Utc;
 use pulse_ui::{
@@ -32,6 +35,15 @@ pub enum Content {
         png: Vec<u8>,
     },
     Snippet(String),
+}
+
+impl Content {
+    pub fn text(&self) -> Option<&str> {
+        match self {
+            Self::Text(text) | Self::Snippet(text) => Some(text),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -127,6 +139,8 @@ pub enum Command {
     Remove(u64),
     Clear,
     Copy(u64),
+    SmartPreview(Arc<Entry>, Destination),
+    SmartCopy(Arc<Entry>, Box<Prepared>),
     Save(Option<u64>, String, Option<String>),
     Preview,
     Close,
@@ -135,6 +149,7 @@ pub enum Update {
     Entries(Vec<Arc<Entry>>, bool, u8),
     Notice(String),
     Preview(u64, Result<ColorImage, String>),
+    SmartPreview(Arc<Entry>, Destination, Result<Box<Prepared>, String>),
 }
 
 #[derive(Default)]
@@ -144,7 +159,7 @@ struct PreviewRequest {
 }
 
 pub struct Updates {
-    slots: [Arc<Latest<Update>>; 3],
+    slots: [Arc<Latest<Update>>; 4],
     preview: Mutex<PreviewRequest>,
 }
 
@@ -184,6 +199,7 @@ impl Updates {
             Update::Entries(..) => 0,
             Update::Preview(..) => 1,
             Update::Notice(..) => 2,
+            Update::SmartPreview(..) => 3,
         };
         self.slots[slot].post(update);
     }
@@ -369,6 +385,31 @@ impl Library {
                 }
                 return Ok(false);
             }
+            Command::SmartPreview(item, destination) => {
+                let result = item
+                    .content
+                    .text()
+                    .ok_or_else(|| "Smart Paste needs text or a snippet.".to_owned())
+                    .and_then(|text| {
+                        smart::prepare(text, destination)
+                            .map(Box::new)
+                            .map_err(|e| e.to_string())
+                    });
+                updates.send(Update::SmartPreview(item, destination, result));
+                return Ok(false);
+            }
+            Command::SmartCopy(item, prepared) => {
+                ensure!(
+                    self.items.iter().any(|current| Arc::ptr_eq(current, &item)),
+                    "The item changed or expired. Open Smart Paste again."
+                );
+                clipboard::copy_smart(&prepared, hwnd)?;
+                updates.send(Update::Notice(format!(
+                    "Copied for {}. Paste with Ctrl+V.",
+                    prepared.destination.label()
+                )));
+                return Ok(false);
+            }
             Command::Preview => {
                 if let Some(id) = updates.next_preview()
                     && let Some(item) = self.items.iter().find(|i| i.id == id)
@@ -522,11 +563,14 @@ mod tests {
     }
     #[test]
     fn repeated_text_keeps_its_pin_and_clear_only_forgets_history() {
-        let root = std::env::temp_dir().join(format!(
-            "Recall-test-{}-{}",
-            std::process::id(),
-            Utc::now().timestamp_micros()
-        ));
+        let root = std::env::current_dir()
+            .unwrap()
+            .join("target")
+            .join(format!(
+                "Recall-test-{}-{}",
+                std::process::id(),
+                Utc::now().timestamp_micros()
+            ));
         let mut db = Library {
             dir: root.clone(),
             items: Vec::new(),

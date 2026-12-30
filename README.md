@@ -30,6 +30,46 @@ Right-click an item to pin it, rename it or remove it. Edit a snippet in place.
 Copying restores the full text even when the preview is shortened. File entries
 remember paths, not the files themselves, so the originals must still be there.
 
+## Smart Paste
+
+With a text item or snippet selected, choose **Smart Paste…** or press
+**Ctrl+Enter**. Pick a destination and check the preview. **Copy for…** puts
+the conversion on the Windows clipboard; switch back to your app and press
+**Ctrl+V**. Cancel leaves the clipboard alone. Ordinary **Copy**, Enter and
+double-click still copy the original, and the saved item is never rewritten.
+
+| Destination | What gets copied |
+| --- | --- |
+| Outlook / Word | Windows HTML Format (`CF_HTML`) plus Unicode text. Preview either version. The receiving app controls final styling and may choose plain text. |
+| Excel | Just the Markdown tables, including headers but not separator lines, as tab-separated cells. Without a table it uses the existing lines and tabs. Formula-like cells are prefixed with an apostrophe. |
+| Markdown | The original markup with Windows line endings. |
+| Teams | Compact chat text with bullets and pipe-separated columns. |
+| Plain text | Text without Markdown styling, with tabs between table cells. |
+
+For example, save the following as a snippet, choose **Outlook** and paste
+into a draft in HTML mode. The product rows become a bordered table:
+
+```markdown
+Hi team,
+
+## This week’s products
+
+| Product | Price |
+| --- | ---: |
+| **Café** | €12 |
+| Tea | €9 |
+
+- Order by *Friday*.
+```
+
+When **Ctrl+Alt+V** brings Recall forward, Recall uses the previous window’s
+executable name to suggest a format for recognized desktop apps. It doesn't
+inspect window titles, browser tabs or documents, save this lookup, or send
+keystrokes. For web apps, choose manually. Conversions use `pulldown-cmark`
+locally. Raw HTML is escaped; links and images contribute their visible text,
+not active targets or downloaded content. Preview is approximate and shortened
+for long items. For unsupported or unusually complex markup, use **Copy**.
+
 ## Shortcuts
 
 | Keys | Action |
@@ -38,6 +78,7 @@ remember paths, not the files themselves, so the originals must still be there.
 | <kbd>Ctrl</kbd> + <kbd>F</kbd> | Focus search. |
 | <kbd>Up</kbd> / <kbd>Down</kbd> | Move through the matches. |
 | <kbd>Enter</kbd> or double-click | Copy the selected item. |
+| <kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Preview Smart Paste for text or snippets. |
 | <kbd>Ctrl</kbd> + <kbd>V</kbd> | Paste in the destination app. |
 | <kbd>Ctrl</kbd> + <kbd>B</kbd> | Collapse or expand the sidebar. |
 
