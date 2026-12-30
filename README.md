@@ -1,19 +1,26 @@
 <p align="center"><img src="docs/images/banner.svg" width="100%" alt="Recall illustrated with a pinned command, a picture and a file list"></p>
-<h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Recall</h1>
+<h1 align="center"><img src="docs/images/icon.svg" width="40" height="40" align="middle" alt=""> Rusty Recall</h1>
 <p align="center">Find something you copied earlier, or keep a snippet ready for next time.</p>
-<p align="center"><a href="https://github.com/rusty-win-tools/Recall/releases/latest">Windows downloads</a> &middot; <a href="#shortcuts">Shortcuts</a> &middot; <a href="#privacy-and-retention">Privacy</a> &middot; <a href="#build-from-source">Build</a></p>
+<p align="center"><a href="#windows-downloads">Install</a> &middot; <a href="#find-a-copy">Find a copy</a> &middot; <a href="#compose-a-copy">Compose a copy</a> &middot; <a href="#shortcuts">Shortcuts</a> &middot; <a href="#privacy-and-retention">Privacy</a> &middot; <a href="#build-from-source">Build</a> &middot; <a href="https://github.com/rusty-win-tools/Recall/blob/main/docs/images/icon.ico?raw=true">Windows icon</a></p>
 
 Recall is a native Rust clipboard library for Windows 10 and 11. Search text,
 preview an image or copy a group of files again without retracing your steps
 through File Explorer. Everything stays on this PC.
 
-## Get Recall
+## Windows downloads
 
-Sign in with repository access and download the portable ZIP for
-[Intel or AMD (x64)](https://github.com/rusty-win-tools/Recall/releases/latest/download/Recall-windows-x64.zip)
-or [Windows on Arm (ARM64)](https://github.com/rusty-win-tools/Recall/releases/latest/download/Recall-windows-arm64.zip).
-Extract it and open `Recall.exe`. The [latest release](https://github.com/rusty-win-tools/Recall/releases/latest)
-also includes standalone executables and `SHA256SUMS.txt`.
+Sign in to GitHub with access to this repository. Check **Settings > System > About > System type** if you're unsure which file to use.
+
+| Your PC | Installer | Portable |
+| --- | --- | --- |
+| Intel or AMD (x64) | [Install x64](https://github.com/rusty-win-tools/Recall/releases/latest/download/Recall-windows-x64.msi) | [x64 ZIP](https://github.com/rusty-win-tools/Recall/releases/latest/download/Recall-windows-x64.zip) |
+| Windows on Arm (ARM64) | [Install ARM64](https://github.com/rusty-win-tools/Recall/releases/latest/download/Recall-windows-arm64.msi) | [ARM64 ZIP](https://github.com/rusty-win-tools/Recall/releases/latest/download/Recall-windows-arm64.zip) |
+
+- **Installer:** Close the app before updating. Run the MSI, then open **Rusty Recall** from Start. It installs for your account only. Uninstall in **Settings > Apps** without removing your data or portable copies.
+- **Portable:** Extract the ZIP to a folder and run `Recall.exe`. No setup is required.
+
+The [latest release](https://github.com/rusty-win-tools/Recall/releases/latest) includes standalone executables and checksums.
+To check a download, compare its `Get-FileHash` result in PowerShell with the entry for that filename in `SHA256SUMS.txt`.
 
 **Capture starts off.** Try **New snippet** first: give a command or a reply a
 name, save it, then press Enter to put it on the clipboard. Snippets work even
@@ -29,6 +36,25 @@ labels, text and file paths. Narrow it to **Text**, **Images**, **Files** or
 Right-click an item to pin it, rename it or remove it. Edit a snippet in place.
 Copying restores the full text even when the preview is shortened. File entries
 remember paths, not the files themselves, so the originals must still be there.
+
+## Compose a copy
+
+1. Select a text clip or snippet and choose **Add to Compose** or press
+   **Ctrl+Space**. Search again or switch filters to add more. The numbers in
+   the results follow the order you picked, not the order of the history.
+2. Open **Compose** beside search (**Ctrl+J**). Select a row to move it up or
+   down or remove it. **Back to results** keeps your picks. **Clear selection**
+   only empties Compose.
+3. Check the preview with a new line, blank line, space, comma and space, tab
+   or no separator. **Copy combined** copies the full text as-is with separators
+   between items. For a conversion, open **Smart Paste…** and confirm **Copy
+   for…**. It treats the joined text as one document.
+
+Nothing goes to the clipboard until you copy. Compose doesn't rewrite or pin
+the originals, or save a new history item. Picks last only for this session;
+removed or expired items drop out. If a source changes during Smart Paste,
+review the selection again. The combined input must fit in 1 MiB (UTF-8,
+including separators), even when the preview is shortened.
 
 ## Smart Paste
 
@@ -76,9 +102,14 @@ for long items. For unsupported or unusually complex markup, use **Copy**.
 | --- | --- |
 | <kbd>Ctrl</kbd> + <kbd>Alt</kbd> + <kbd>V</kbd> | Bring Recall back while it is running. |
 | <kbd>Ctrl</kbd> + <kbd>F</kbd> | Focus search. |
-| <kbd>Up</kbd> / <kbd>Down</kbd> | Move through the matches. |
-| <kbd>Enter</kbd> or double-click | Copy the selected item. |
-| <kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Preview Smart Paste for text or snippets. |
+| <kbd>Up</kbd> / <kbd>Down</kbd> | Move through results or the Compose list. |
+| <kbd>Enter</kbd> or double-click | Copy the selected history result. |
+| <kbd>Ctrl</kbd> + <kbd>Space</kbd> | Add or remove the current result from Compose. |
+| <kbd>Ctrl</kbd> + <kbd>J</kbd> | Switch between results and Compose. |
+| <kbd>Alt</kbd> + <kbd>Up</kbd> / <kbd>Down</kbd> | Move the selected Compose item. |
+| <kbd>Delete</kbd> / <kbd>Esc</kbd> in Compose | Remove a pick / return to results. |
+| <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>Enter</kbd> in Compose | Copy the combined text as-is. |
+| <kbd>Ctrl</kbd> + <kbd>Enter</kbd> | Preview Smart Paste for the current text item or the combined copy in Compose. |
 | <kbd>Ctrl</kbd> + <kbd>V</kbd> | Paste in the destination app. |
 | <kbd>Ctrl</kbd> + <kbd>B</kbd> | Collapse or expand the sidebar. |
 
@@ -115,3 +146,16 @@ Cross-builds compile tests without running them. GitHub Actions checks pull
 requests and `main` on both native architectures. Passing `main` builds publish
 a versioned GitHub Release. [Microsoft Store packaging and submission](https://github.com/rusty-win-tools/Recall/blob/main/store/README.md)
 use the same verified binaries.
+
+### Build the Windows installer
+
+From the repository root in PowerShell 7.3 or later, with the .NET 8 SDK or newer:
+
+```powershell
+.\release.ps1 -Architecture x64
+.\installer\build.ps1 -Architecture x64
+```
+
+Use `arm64` in both commands for Windows on Arm. The installer script restores WiX 5.0.2
+in a temporary folder and checks the packaged executable against the ZIP before writing
+the MSI to `dist`.

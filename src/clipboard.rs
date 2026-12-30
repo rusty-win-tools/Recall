@@ -257,7 +257,10 @@ pub fn capture(sequence: u32, owner: isize) -> Result<Option<Content>> {
         )
         .collect::<Result<_, _>>()?;
         if !text.trim().is_empty() {
-            ensure!(text.len() <= 1 << 20, "Text is limited to 1 MiB.");
+            ensure!(
+                text.len() <= crate::library::TEXT_LIMIT,
+                "Text is limited to 1 MiB."
+            );
             return Ok(Some(Content::Text(text)));
         }
     }

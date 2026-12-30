@@ -1,4 +1,5 @@
 use crate::{
+    compose::TextSource,
     library::{Command, Entry},
     smart::{Block, Destination, Line, Prepared},
 };
@@ -6,7 +7,7 @@ use pulse_ui::{self as p, egui::*};
 use std::sync::{Arc, mpsc::SyncSender};
 
 pub struct SmartDialog {
-    item: Arc<Entry>,
+    source: Arc<TextSource>,
     suggestion: Option<Destination>,
     destination: Destination,
     response: Option<Result<Box<Prepared>, String>>,
@@ -15,12 +16,12 @@ pub struct SmartDialog {
 
 impl SmartDialog {
     pub fn new(
-        item: Arc<Entry>,
+        source: TextSource,
         suggestion: Option<Destination>,
         tx: &SyncSender<Command>,
     ) -> Self {
         let mut dialog = Self {
-            item,
+            source: Arc::new(source),
             suggestion,
             destination: suggestion.unwrap_or(Destination::Plain),
             response: None,
@@ -33,18 +34,22 @@ impl SmartDialog {
     fn request(&mut self, tx: &SyncSender<Command>) {
         self.fallback = false;
         self.response = tx
-            .try_send(Command::SmartPreview(self.item.clone(), self.destination))
+            .try_send(Command::SmartPreview(self.source.clone(), self.destination))
             .err()
             .map(|_| Err("Library busy. Choose a format again.".into()));
     }
 
+    pub fn current(&self, items: &[Arc<Entry>], cutoff: i64) -> bool {
+        self.source.resolve(items, cutoff).is_ok()
+    }
+
     pub fn receive(
         &mut self,
-        item: &Arc<Entry>,
+        source: &Arc<TextSource>,
         destination: Destination,
         result: Result<Box<Prepared>, String>,
     ) {
-        if Arc::ptr_eq(&self.item, item) && self.destination == destination {
+        if Arc::ptr_eq(&self.source, source) && self.destination == destination {
             self.response = Some(result);
         }
     }
@@ -54,7 +59,7 @@ impl SmartDialog {
             return false;
         };
         if tx
-            .try_send(Command::SmartCopy(self.item.clone(), data))
+            .try_send(Command::SmartCopy(self.source.clone(), data))
             .is_ok()
         {
             return true;
@@ -252,31 +257,32 @@ fn preview(ui: &mut Ui, t: p::Palette, data: &Prepared, fallback: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::compose::Separator;
     use std::sync::mpsc;
 
     #[test]
     fn previewing_or_switching_format_never_queues_a_copy_until_confirmed() {
-        let item = || -> Arc<Entry> {
+        let item = |id, text: &str| -> Arc<Entry> {
             Arc::new(
                 serde_json::from_value(serde_json::json!({
-                    "id": 8, "at": 0, "pinned": false, "title": "Sizes",
-                    "content": { "Snippet": "Size | Price\n---|---\nM | €5" }
+                    "id": id, "at": 0, "pinned": false, "title": "Sizes",
+                    "content": { "Snippet": text }
                 }))
                 .unwrap(),
             )
         };
-        let source = item();
+        let items = [item(8, "Size | Price\n---|---"), item(9, "M | €5")];
+        let selection = || TextSource::new(&[&items[0], &items[1]], Separator::Line);
+        let (tx, rx) = mpsc::sync_channel(2);
+        let mut dialog = SmartDialog::new(selection(), Some(Destination::Word), &tx);
+        let Command::SmartPreview(source, Destination::Word) = rx.try_recv().unwrap() else {
+            panic!("Expected the suggested preview");
+        };
         let result = |dest| {
             Ok(Box::new(
-                crate::smart::prepare(source.content.text().unwrap(), dest).unwrap(),
+                crate::smart::prepare(&source.text(&items, 0).unwrap(), dest).unwrap(),
             ))
         };
-        let (tx, rx) = mpsc::sync_channel(2);
-        let mut dialog = SmartDialog::new(source.clone(), Some(Destination::Word), &tx);
-        assert!(matches!(
-            rx.try_recv().unwrap(),
-            Command::SmartPreview(_, Destination::Word)
-        ));
         dialog.destination = Destination::Excel;
         dialog.request(&tx);
         assert!(matches!(
@@ -284,9 +290,15 @@ mod tests {
             Command::SmartPreview(_, Destination::Excel)
         ));
         dialog.receive(&source, Destination::Word, result(Destination::Word));
-        dialog.receive(&item(), Destination::Excel, result(Destination::Excel));
+        dialog.receive(
+            &Arc::new(selection()),
+            Destination::Excel,
+            result(Destination::Excel),
+        );
         assert!(!dialog.copy(&tx));
         dialog.receive(&source, Destination::Excel, result(Destination::Excel));
+        assert!(dialog.current(&items, 0));
+        assert!(!dialog.current(&items[..1], 0));
         assert!(rx.try_recv().is_err());
         assert!(dialog.copy(&tx));
         let Command::SmartCopy(confirmed, data) = rx.try_recv().unwrap() else {

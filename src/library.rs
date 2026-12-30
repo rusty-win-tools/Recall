@@ -1,5 +1,6 @@
 use crate::{
     clipboard,
+    compose::TextSource,
     smart::{self, Destination, Prepared},
 };
 use anyhow::{Result, ensure};
@@ -22,7 +23,12 @@ use std::{
 
 pub const CAPACITY: usize = 200;
 pub const BUDGET: usize = 64 << 20;
+pub const TEXT_LIMIT: usize = 1 << 20;
 const ITEM_LIMIT: usize = 18 << 20;
+
+pub fn cutoff(days: u8) -> i64 {
+    Utc::now().timestamp() - i64::from(days) * 86400
+}
 
 #[derive(Serialize, Deserialize, PartialEq)]
 pub enum Content {
@@ -66,6 +72,9 @@ pub struct Entry {
 impl Entry {
     pub fn keep(&self) -> bool {
         self.pinned || matches!(self.content, Content::Snippet(_))
+    }
+    pub fn available(&self, cutoff: i64) -> bool {
+        self.keep() || self.at >= cutoff
     }
     pub fn kind(&self) -> &'static str {
         match self.content {
@@ -139,8 +148,9 @@ pub enum Command {
     Remove(u64),
     Clear,
     Copy(u64),
-    SmartPreview(Arc<Entry>, Destination),
-    SmartCopy(Arc<Entry>, Box<Prepared>),
+    CopyCombined(TextSource),
+    SmartPreview(Arc<TextSource>, Destination),
+    SmartCopy(Arc<TextSource>, Box<Prepared>),
     Save(Option<u64>, String, Option<String>),
     Preview,
     Close,
@@ -149,7 +159,7 @@ pub enum Update {
     Entries(Vec<Arc<Entry>>, bool, u8),
     Notice(String),
     Preview(u64, Result<ColorImage, String>),
-    SmartPreview(Arc<Entry>, Destination, Result<Box<Prepared>, String>),
+    SmartPreview(Arc<TextSource>, Destination, Result<Box<Prepared>, String>),
 }
 
 #[derive(Default)]
@@ -243,7 +253,7 @@ impl Library {
         Ok(skipped)
     }
     fn prune(&mut self, clear: bool) -> Result<()> {
-        let cutoff = Utc::now().timestamp() - i64::from(self.days) * 86400;
+        let cutoff = cutoff(self.days);
         let mut used = self.items.iter().map(|i| i.size).sum::<usize>();
         let mut count = self.items.len();
         let mut remove = Vec::new();
@@ -379,30 +389,35 @@ impl Library {
                 self.put(entry)?;
             }
             Command::Copy(id) => {
-                if let Some(item) = self.items.iter().find(|i| i.id == id) {
+                if let Some(item) = self.items.iter().find(|i| i.id == id)
+                    && item.available(cutoff(self.days))
+                {
                     clipboard::copy(&item.content, hwnd)?;
                     updates.send(Update::Notice("Copied. Paste with Ctrl+V.".into()));
+                } else {
+                    updates.send(Update::Notice("That item expired or was removed.".into()));
                 }
                 return Ok(false);
             }
-            Command::SmartPreview(item, destination) => {
-                let result = item
-                    .content
-                    .text()
-                    .ok_or_else(|| "Smart Paste needs text or a snippet.".to_owned())
-                    .and_then(|text| {
-                        smart::prepare(text, destination)
-                            .map(Box::new)
-                            .map_err(|e| e.to_string())
-                    });
-                updates.send(Update::SmartPreview(item, destination, result));
+            Command::CopyCombined(source) => {
+                let text = source.text(&self.items, cutoff(self.days))?;
+                clipboard::copy(&Content::Text(text), hwnd)?;
+                updates.send(Update::Notice(
+                    "Copied combined text. Paste with Ctrl+V.".into(),
+                ));
                 return Ok(false);
             }
-            Command::SmartCopy(item, prepared) => {
-                ensure!(
-                    self.items.iter().any(|current| Arc::ptr_eq(current, &item)),
-                    "The item changed or expired. Open Smart Paste again."
-                );
+            Command::SmartPreview(source, destination) => {
+                let result = source
+                    .text(&self.items, cutoff(self.days))
+                    .and_then(|text| smart::prepare(&text, destination))
+                    .map(Box::new)
+                    .map_err(|e| e.to_string());
+                updates.send(Update::SmartPreview(source, destination, result));
+                return Ok(false);
+            }
+            Command::SmartCopy(source, prepared) => {
+                source.resolve(&self.items, cutoff(self.days))?;
                 clipboard::copy_smart(&prepared, hwnd)?;
                 updates.send(Update::Notice(format!(
                     "Copied for {}. Paste with Ctrl+V.",
@@ -454,7 +469,7 @@ impl Library {
                 };
                 if let Some(body) = body {
                     ensure!(
-                        !body.trim().is_empty() && body.len() <= 1 << 20 && !body.contains('\0'),
+                        !body.trim().is_empty() && body.len() <= TEXT_LIMIT && !body.contains('\0'),
                         "Enter up to 1 MiB of text."
                     );
                     entry.content = Content::Snippet(body);

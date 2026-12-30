@@ -1,8 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod clipboard;
+mod compose;
+mod compose_view;
 mod library;
 mod smart;
 mod smart_view;
+use compose::{Compose, Separator, TextSource};
 use library::{Command, Content, Entry, Update, Updates};
 use pulse_ui::{self as p, eframe, egui::*, native};
 use smart::Destination;
@@ -13,6 +16,7 @@ use std::{
         Arc,
         mpsc::{self, SyncSender},
     },
+    time::Duration,
 };
 
 const PAGES: [(&str, &str); 7] = [
@@ -30,6 +34,12 @@ enum Dialog {
     Delete(Option<u64>),
     Smart(SmartDialog),
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Shortcut {
+    Toggle,
+    Smart,
+    CopyCombined,
+}
 struct Recall {
     shell: p::Shell,
     page: usize,
@@ -45,6 +55,8 @@ struct Recall {
     shown: Arc<[Arc<Entry>]>,
     filter: Option<(usize, String)>,
     selected: Option<u64>,
+    compose: Compose,
+    composing: bool,
     picture: Option<(u64, Result<TextureHandle, String>)>,
     dialog: Option<Dialog>,
     focus_search: bool,
@@ -85,6 +97,8 @@ impl Recall {
             shown: Arc::default(),
             filter: None,
             selected: None,
+            compose: Compose::default(),
+            composing: false,
             picture: None,
             dialog: None,
             page: 0,
@@ -101,14 +115,52 @@ impl Recall {
     }
     fn smart_paste(&mut self, item: &Arc<Entry>) {
         if item.content.text().is_some() {
-            self.dialog = Some(Dialog::Smart(SmartDialog::new(
-                item.clone(),
-                self.suggestion,
-                &self.tx,
-            )));
+            self.open_smart(TextSource::new(&[item], Separator::None));
+        }
+    }
+    fn open_smart(&mut self, source: TextSource) {
+        self.dialog = Some(Dialog::Smart(SmartDialog::new(
+            source,
+            self.suggestion,
+            &self.tx,
+        )));
+    }
+    fn toggle_compose(&mut self, item: &Entry) {
+        if let Err(error) = self.compose.toggle(item, library::cutoff(self.days)) {
+            self.shell.notice(error.to_string());
+        }
+    }
+    fn refresh_sources(&mut self, ctx: &Context) {
+        let cutoff = library::cutoff(self.days);
+        if self.shown.iter().any(|item| !item.available(cutoff)) {
+            self.shown = Arc::default();
+            self.filter = None;
+        }
+        if self.compose.reconcile(&self.items, cutoff) {
+            self.shell
+                .notice("Expired or removed items were dropped from Compose.");
+        }
+        if let Some(Dialog::Smart(dialog)) = &self.dialog
+            && !dialog.current(&self.items, cutoff)
+        {
+            self.dialog = None;
+            self.shell
+                .notice("The selection changed or expired. Review it before copying.");
+        }
+        // Expire an open preview even between the library's periodic cleanup passes.
+        if let Some(next) = self
+            .items
+            .iter()
+            .filter(|item| !item.keep() && item.at >= cutoff)
+            .map(|item| item.at)
+            .min()
+        {
+            let seconds = next.saturating_sub(cutoff).min(86400) as u64 + 1;
+            ctx.request_repaint_after(Duration::from_secs(seconds));
         }
     }
     fn action(&mut self, ui: &mut Ui, item: &Arc<Entry>, menu: bool) {
+        let included = self.compose.position(item.id).is_some();
         let mut close = true;
         if p::primary(ui, self.shell.t, "Copy").clicked() {
             self.send(Command::Copy(item.id));
@@ -119,6 +171,20 @@ impl Recall {
                 .clicked()
         {
             self.smart_paste(item);
+        } else if item.content.text().is_some()
+            && ui
+                .add(
+                    Button::new(if included {
+                        "Remove from Compose"
+                    } else {
+                        "Add to Compose"
+                    })
+                    .selected(included),
+                )
+                .on_hover_text("Toggle this item in the combined copy   Ctrl+Space")
+                .clicked()
+        {
+            self.toggle_compose(item);
         } else if ui
             .button(if item.pinned { "Unpin" } else { "Pin" })
             .clicked()
@@ -162,6 +228,7 @@ impl Recall {
             Dialog::Delete(None) => "Clear unpinned history?",
             Dialog::Edit(_, _, Some(_)) => "Snippet",
             Dialog::Edit(..) => "Item name",
+            Dialog::Smart(_) if self.composing => "Smart Paste · Compose",
             Dialog::Smart(_) => "Smart Paste",
         };
         let closed = p::dialog(ctx, t, title, |ui| match &mut dialog {
@@ -205,7 +272,7 @@ impl Recall {
                 let valid = !title.trim().is_empty()
                     && body
                         .as_ref()
-                        .is_none_or(|s| !s.trim().is_empty() && s.len() <= 1 << 20);
+                        .is_none_or(|s| !s.trim().is_empty() && s.len() <= library::TEXT_LIMIT);
                 ui.horizontal(|ui| {
                     if ui
                         .add_enabled_ui(valid, |ui| p::primary(ui, t, "Save"))
@@ -292,18 +359,31 @@ impl Recall {
         });
     }
 
-    fn history(&mut self, ui: &mut Ui) {
+    fn history(&mut self, ui: &mut Ui, shortcut: Option<Shortcut>) {
         let t = self.shell.t;
-        let smart = self.dialog.is_none()
-            && !Popup::is_any_open(ui.ctx())
-            && ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter));
-        let r = p::filter_bar(
-            ui,
-            t,
-            &mut self.search,
-            "Search text, labels and paths   Ctrl+F",
-            &format!("{} saved", self.items.len()),
-        );
+        let focused = ui.memory(|m| m.focused());
+        let r = ui
+            .horizontal(|ui| {
+                let label = match self.compose.len() {
+                    0 => "Compose".into(),
+                    n => format!("Compose ({n})"),
+                };
+                if ui
+                    .button(label)
+                    .on_hover_text("Arrange and preview a combined copy   Ctrl+J")
+                    .clicked()
+                {
+                    self.composing = true;
+                }
+                p::filter_bar(
+                    ui,
+                    t,
+                    &mut self.search,
+                    "Search text, labels and paths   Ctrl+F",
+                    &format!("{} saved", self.items.len()),
+                )
+            })
+            .inner;
         if self.focus_search {
             r.request_focus();
             self.focus_search = false;
@@ -314,10 +394,11 @@ impl Recall {
             .is_none_or(|(page, s)| *page != self.page || s != &self.search)
         {
             let query = self.search.trim().to_lowercase();
+            let cutoff = library::cutoff(self.days);
             self.shown = self
                 .items
                 .iter()
-                .filter(|item| item.matches(self.page, &query))
+                .filter(|item| item.available(cutoff) && item.matches(self.page, &query))
                 .cloned()
                 .collect();
             self.filter = Some((self.page, self.search.clone()));
@@ -355,7 +436,9 @@ impl Recall {
             .unwrap_or(0);
         let mut scroll = false;
         let mut enter = false;
-        if self.dialog.is_none() && !Popup::is_any_open(ui.ctx()) {
+        // An action button can have keyboard focus, in which case Enter is not a list copy.
+        let mut list_focus = focused.is_none() || focused == Some(r.id);
+        if !self.composing && self.dialog.is_none() && !Popup::is_any_open(ui.ctx()) {
             let keys = ui.input(|i| {
                 (
                     i.key_pressed(Key::ArrowUp),
@@ -371,10 +454,10 @@ impl Recall {
                 index = (index + 1).min(items.len() - 1);
                 scroll = true;
             }
-            if smart {
-                self.smart_paste(&items[index]);
-            } else {
-                enter = keys.2;
+            match shortcut {
+                Some(Shortcut::Toggle) => self.toggle_compose(&items[index]),
+                Some(Shortcut::Smart) => self.smart_paste(&items[index]),
+                _ => enter = keys.2,
             }
         }
         ui.columns(2, |cols| {
@@ -389,7 +472,18 @@ impl Recall {
             list.show_rows(&mut cols[0], 62., items.len(), |ui, range| {
                 for i in range {
                     let item = &items[i];
-                    let r = p::item(ui, t, &item.title, &item.subtitle, i == index);
+                    let order = self
+                        .compose
+                        .position(item.id)
+                        .map(|pos| format!("Compose #{}    /    {}", pos + 1, item.subtitle));
+                    let r = p::item(
+                        ui,
+                        t,
+                        &item.title,
+                        order.as_deref().unwrap_or(&item.subtitle),
+                        i == index,
+                    );
+                    list_focus |= focused == Some(r.id);
                     if r.clicked() || r.secondary_clicked() {
                         index = i;
                     }
@@ -412,8 +506,7 @@ impl Recall {
                 ));
             }
             self.preview(&mut cols[1], item);
-            // Enter may have activated a focused Smart Paste button instead of the list.
-            if enter && self.dialog.is_none() {
+            if enter && list_focus && self.dialog.is_none() {
                 self.send(Command::Copy(item.id));
             }
         });
@@ -444,13 +537,14 @@ impl eframe::App for Recall {
                     self.days = days;
                 }
                 Update::Notice(s) => self.shell.notice(s),
-                Update::SmartPreview(item, destination, result) => {
+                Update::SmartPreview(source, destination, result) => {
                     if let Some(Dialog::Smart(dialog)) = &mut self.dialog {
-                        dialog.receive(&item, destination, result);
+                        dialog.receive(&source, destination, result);
                     }
                 }
                 Update::Preview(id, image) => {
-                    if !minimized && self.page != 6 && self.selected == Some(id) {
+                    if !minimized && !self.composing && self.page != 6 && self.selected == Some(id)
+                    {
                         self.picture = Some((
                             id,
                             image.map(|image| {
@@ -461,6 +555,7 @@ impl eframe::App for Recall {
                 }
             }
         }
+        self.refresh_sources(ctx);
         if minimized {
             self.rx.select_preview(&self.tx, None);
             self.picture = None;
@@ -469,9 +564,39 @@ impl eframe::App for Recall {
         if let Some(previous) = self.hotkey.as_ref().and_then(native::Hotkey::take) {
             self.suggestion = Destination::from_window(previous);
             self.page = 0;
+            self.composing = false;
             self.search.clear();
             self.focus_search = true;
         }
+        let shortcuts = self.page != 6 && self.dialog.is_none() && !Popup::is_any_open(ctx);
+        if shortcuts && ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::J)) {
+            self.composing = !self.composing;
+            self.focus_search = !self.composing;
+        }
+        if shortcuts
+            && self.composing
+            && ctx.input_mut(|i| {
+                i.consume_key(Modifiers::NONE, Key::Escape)
+                    || i.consume_key(Modifiers::CTRL, Key::F)
+            })
+        {
+            self.composing = false;
+            self.focus_search = true;
+        }
+        let shortcut = if !shortcuts {
+            None
+        } else if self.composing
+            && ctx.input_mut(|i| i.consume_key(Modifiers::CTRL | Modifiers::SHIFT, Key::Enter))
+        {
+            Some(Shortcut::CopyCombined)
+        } else if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Enter)) {
+            Some(Shortcut::Smart)
+        } else if ctx.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Space)) {
+            Some(Shortcut::Toggle)
+        } else {
+            None
+        };
+        let previous_page = self.page;
         self.shell.nav(
             ctx,
             &mut self.page,
@@ -482,8 +607,27 @@ impl eframe::App for Recall {
                 "Shortcut in use"
             },
         );
+        if self.page != previous_page {
+            self.composing = false;
+        }
         let t = self.shell.t;
         p::body(t).show(ctx, |ui| {
+            if self.composing {
+                self.rx.select_preview(&self.tx, None);
+                self.picture = None;
+                match self.compose.show(ui, t, &self.items, shortcuts, shortcut) {
+                    Some(compose_view::Action::Back) => {
+                        self.composing = false;
+                        self.focus_search = true;
+                    }
+                    Some(compose_view::Action::Copy(source)) => {
+                        self.send(Command::CopyCombined(source))
+                    }
+                    Some(compose_view::Action::Smart(source)) => self.open_smart(source),
+                    None => {}
+                }
+                return;
+            }
             p::header(ui, PAGES[self.page].1, |ui| {
                 if p::primary(ui, t, "New snippet").clicked() {
                     self.dialog = Some(Dialog::Edit(None, String::new(), Some(String::new())));
@@ -505,7 +649,7 @@ impl eframe::App for Recall {
                 self.picture = None;
                 ScrollArea::vertical().show(ui, |ui| self.privacy(ui));
             } else {
-                self.history(ui);
+                self.history(ui, shortcut);
             }
         });
         self.editor(ctx);
