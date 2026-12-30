@@ -2053,7 +2053,7 @@ dependencies = [
 
 [[package]]
 name = "pulse_ui"
-version = "1.0.0"
+version = "1.0.0+recall"
 dependencies = [
  "eframe",
  "raw-window-handle",

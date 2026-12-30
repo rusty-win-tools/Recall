@@ -107,8 +107,8 @@ impl Compose {
         };
         let preview = combine(&parts, self.separator, 24_000);
         let reveal = std::mem::take(&mut self.reveal);
-        ui.columns(2, |cols| {
-            p::panel(&mut cols[0], t, |ui| {
+        p::card_row(ui, t, 2, |cols| {
+            cols[0].scope(|ui| {
                 ui.label(p::section(format!("Order · {} selected", parts.len())));
                 ui.label(p::small(
                     t,
@@ -130,7 +130,7 @@ impl Compose {
                         }
                     });
             });
-            p::panel(&mut cols[1], t, |ui| {
+            cols[1].scope(|ui| {
                 ui.horizontal(|ui| {
                     ui.label(p::section("Preview"));
                     if let Ok((_, bytes)) = &preview {
