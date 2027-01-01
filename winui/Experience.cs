@@ -22,16 +22,17 @@ public sealed partial class MainWindow
 
     private readonly TextBox searchClips = new() { PlaceholderText = "Search titles, text and paths", MaxLength = 512 };
     private readonly ComboBox clipFilter = new() { MinWidth = 108 };
-    private readonly ListView history = new();
-    private readonly ListView ordered = new();
-    private readonly StackPanel detail = new() { Spacing = 12 };
-    private readonly StackPanel combined = new() { Spacing = 12 };
+    private readonly ClipWorkspace library = new(), composer = new();
+    private ListView history => library.List;
+    private ListView ordered => composer.List;
+    private StackPanel detail => library.Preview;
+    private StackPanel combined => composer.Preview;
     private readonly ComboBox separator = new() { Header = "Between items", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox destination = new() { Header = "Paste format", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly ComboBox retention = new() { Header = "Unpinned history", ItemsSource = new[] { "1 day", "7 days", "30 days" } };
     private readonly TextBlock libraryCount = Caption("Opening encrypted library…");
     private readonly TextBlock sessionState = Caption("Capture off");
-    private readonly TextBlock privacyState = Caption("");
+    private readonly TextBlock privacyState = Hint("");
     private readonly TextBlock pickCount = Caption("");
     private Button? captureToggle;
     private readonly DispatcherTimer refreshTimer = new();
@@ -43,13 +44,50 @@ public sealed partial class MainWindow
     private bool updating, watching, polling;
     private string? suggested;
     private RecallShortcut? shortcut;
-    private readonly CheckBox suggestFormat = new() { Content = "Suggest a format from the previous app when I press the shortcut" };
-
-    private static StackPanel Tools(params UIElement[] children)
+    private readonly CheckBox suggestFormat = new()
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var child in children) panel.Children.Add(child);
-        return panel;
+        Content = new TextBlock { Text = "Suggest a format from the previous app", TextWrapping = TextWrapping.Wrap }
+    };
+
+    private sealed class ClipWorkspace
+    {
+        internal readonly ListView List = new();
+        internal readonly StackPanel Preview = new() { Spacing = 10 };
+        private readonly Border body = new();
+        private readonly ScrollViewer inspector = new();
+        private Grid? split;
+
+        internal ScrollViewer Build(FrameworkElement controls)
+        {
+            var results = Card(List);
+            results.Padding = new Thickness(5);
+            inspector.Content = Preview;
+            var preview = Card(inspector);
+            const double breakpoint = 680;
+            split = RustyUi.Pair(results, preview, breakpoint, .83);
+            body.Child = split;
+            var page = new ScrollViewer
+            {
+                Content = new StackPanel { Spacing = 12, Children = { controls, body } }
+            };
+            void Resize()
+            {
+                bool wide = page.ActualWidth >= breakpoint;
+                double remaining = Math.Max(240, page.ActualHeight - controls.ActualHeight - 12);
+                results.Height = wide ? remaining : Math.Clamp(remaining * .45, 180, 300);
+                preview.Height = wide ? remaining : double.NaN;
+            }
+            page.SizeChanged += (_, _) => Resize();
+            controls.SizeChanged += (_, _) => Resize();
+            Resize();
+            return page;
+        }
+
+        internal void Show(FrameworkElement? empty = null)
+        {
+            if (body.Child != (empty ?? split)) body.Child = empty ?? split;
+            if (inspector.VerticalOffset > 0) inspector.ChangeView(null, 0, null, true);
+        }
     }
 
     private static TextBlock Paragraph(string text) => new()
@@ -57,27 +95,11 @@ public sealed partial class MainWindow
         Text = text, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true
     };
 
-    private static Grid SplitRecall(FrameworkElement list, FrameworkElement preview)
+    private static TextBlock Hint(string text)
     {
-        var grid = new Grid { ColumnSpacing = 14 };
-        grid.ColumnDefinitions.Add(new() { Width = new GridLength(0.92, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new() { Width = new GridLength(1.08, GridUnitType.Star) });
-        grid.Children.Add(list);
-        var scroll = new ScrollViewer { Content = Card(preview) };
-        Grid.SetColumn(scroll, 1);
-        grid.Children.Add(scroll);
-        return grid;
-    }
-
-    private static Grid ListPane(FrameworkElement controls, ListView list)
-    {
-        var grid = new Grid { RowSpacing = 10 };
-        grid.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        grid.RowDefinitions.Add(new());
-        grid.Children.Add(controls);
-        Grid.SetRow(list, 1);
-        grid.Children.Add(list);
-        return grid;
+        var hint = Caption(text);
+        hint.TextWrapping = TextWrapping.Wrap;
+        return hint;
     }
 
     private void BuildPages()
@@ -103,6 +125,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(clipFilter, "Filter items");
         AutomationProperties.SetName(history, "Saved clips and snippets");
         AutomationProperties.SetName(ordered, "Compose order");
+        ToolTipService.SetToolTip(searchClips, "Search titles, text and paths (Ctrl+F)");
         clipFilter.ItemsSource = new[] { "All", "Pinned", "Snippet", "Text", "Image", "Files" };
         clipFilter.SelectedIndex = 0;
         var searchRow = new Grid { ColumnSpacing = 8 };
@@ -111,55 +134,89 @@ public sealed partial class MainWindow
         Grid.SetColumn(clipFilter, 1);
         searchRow.Children.Add(searchClips);
         searchRow.Children.Add(clipFilter);
-        var library = SplitRecall(ListPane(new StackPanel
+        var addPaths = RustyUi.Toolbar(ActionButton("Add files…", ChoosePathsAsync), ActionButton("Add folder…", async () =>
         {
-            Spacing = 10, Children = { searchRow, libraryCount,
-                Tools(ActionButton("Add files…", ChoosePathsAsync), ActionButton("Folder…", async () =>
-                {
-                    if (await OpenFolderAsync() is string folder) await ReviewPathsAsync([folder]);
-                })), Caption("Drop files or folders to save their paths without copying contents.") }
-        }, history), detail);
+            if (await OpenFolderAsync() is string folder) await ReviewPathsAsync([folder]);
+        }));
+        addPaths.HorizontalAlignment = HorizontalAlignment.Right;
+        var libraryTools = new StackPanel
+        {
+            Spacing = 6, Children = {
+                RustyUi.Pair(searchRow, addPaths, 620, 1.6),
+                RustyUi.Toolbar(libraryCount, Hint("Drop files or folders to save their paths only."))
+            }
+        };
         sessionState.VerticalAlignment = VerticalAlignment.Center;
-        AddPage("Library", "\uE77F", library, () => ReloadAsync(), Tools(sessionState,
+        AddPage("Library", "\uE77F", library.Build(libraryTools), () => ReloadAsync(), RustyUi.Toolbar(sessionState,
             ActionButton("Privacy", () => { GoTo(2); return Task.CompletedTask; }),
             ActionButton("New snippet", () => EditAsync(null), true)));
 
+        Button OrderButton(string label, string shortcut, int offset)
+        {
+            var button = new Button { Content = label };
+            ToolTipService.SetToolTip(button, $"{label} ({shortcut})");
+            button.Click += async (_, _) => await GuardAsync(() => MovePickAsync(offset));
+            return button;
+        }
+        var up = OrderButton("Move up", "Alt+Up", -1);
+        var down = OrderButton("Move down", "Alt+Down", 1);
+        var remove = OrderButton("Remove", "Delete", 0);
+        var clear = ActionButton("Clear selection", () => { picks.Clear(); return ShowPicksAsync(); });
         var orderTools = new StackPanel
         {
-            Spacing = 10, Children = {
-                pickCount, Tools(ActionButton("Move up", () => MovePickAsync(-1)), ActionButton("Down", () => MovePickAsync(1)),
-                    ActionButton("Remove", () => MovePickAsync(0)))
-            }
+            Spacing = 6, Children = { pickCount, RustyUi.Toolbar(up, down, remove) }
         };
-        AddPage("Compose", "\uE8C8", SplitRecall(ListPane(orderTools, ordered), new StackPanel
+        var composeTools = RustyUi.Pair(orderTools, RustyUi.Pair(separator, destination, 330), 680, .83);
+        void UpdateOrderTools()
         {
-            Spacing = 12, Children = { separator, destination, combined }
-        }), () => ReloadAsync(), Tools(
-            ActionButton("Add from library", () => { GoTo(0); return Task.CompletedTask; }),
-            ActionButton("Clear selection", () => { picks.Clear(); return ShowPicksAsync(); })));
+            composeTools.Visibility = clear.Visibility = ShowIf(picks.Count > 0);
+            up.IsEnabled = ordered.SelectedIndex > 0;
+            remove.IsEnabled = ordered.SelectedIndex >= 0;
+            down.IsEnabled = remove.IsEnabled && ordered.SelectedIndex < picks.Count - 1;
+        }
+        ordered.SelectionChanged += (_, _) => UpdateOrderTools();
+        UpdateOrderTools();
+        AddPage("Compose", "\uE8C8", composer.Build(composeTools), () => ReloadAsync(), RustyUi.Toolbar(
+            ActionButton("Add from library", () => { GoTo(0); return Task.CompletedTask; }), clear));
 
         captureToggle = ActionButton("Enable capture", ChangeCaptureAsync, true);
         var enableKey = ActionButton("Enable Ctrl+Alt+V", ToggleShortcutAsync);
         shortcutButton = enableKey;
+        var capture = Card(new StackPanel
+        {
+            Spacing = 10, Children = {
+                Heading("Clipboard capture"), privacyState,
+                Paragraph("Capture starts off each session. When enabled, Recall saves new text, images and file paths while the window is open."),
+                Hint("Windows history exclusions are respected, but not every app marks sensitive copies. Pause before copying private information."),
+                captureToggle
+            }
+        });
+        var keyboard = Card(new StackPanel
+        {
+            Spacing = 10, Children = {
+                Heading("Return to Recall"),
+                Paragraph("Register Ctrl+Alt+V for this session only. The shortcut does not enable clipboard capture."),
+                suggestFormat,
+                Hint("Suggestions check only the previous app’s executable name when you press the shortcut, never titles or documents."),
+                enableKey
+            }
+        });
+        var storage = new StackPanel
+        {
+            Spacing = 8, Children = {
+                Heading("Local library"),
+                Paragraph("Windows DPAPI protects items for your account, separately from classic Recall. The library holds up to 200 items or 64 MiB."),
+                Hint("Oldest unpinned history expires first. Pins and snippets stay.")
+            }
+        };
+        var expiry = new StackPanel
+        {
+            Spacing = 10, Children = { retention, RustyUi.Toolbar(
+                ActionButton("Apply retention", ApplyDaysAsync), ActionButton("Clear unpinned history", ClearHistoryAsync)) }
+        };
         var privacy = new StackPanel
         {
-            Spacing = 14, Children = {
-                Card(new StackPanel { Spacing = 10, Children = {
-                    Heading("Clipboard capture"), privacyState,
-                    Paragraph("Capture starts off every session. When enabled, new text, images and file paths are saved while this window is open. Windows history exclusions are respected, but not every app marks sensitive copies. Pause before copying private information."),
-                    captureToggle
-                }}),
-                Card(new StackPanel { Spacing = 10, Children = {
-                    Heading("Return to Recall"),
-                    Paragraph("Register Ctrl+Alt+V for this session only. Optional suggestions check just the previous app’s executable name when you press the shortcut, never titles or documents. This does not enable clipboard capture."),
-                    suggestFormat, enableKey
-                }}),
-                Card(new StackPanel { Spacing = 10, Children = {
-                    Heading("Local library"),
-                    Paragraph("Items are protected by Windows DPAPI for your account, separate from classic Recall. Up to 200 items or 64 MiB. Oldest unpinned history expires first; pins and snippets stay."),
-                    retention, Tools(ActionButton("Apply retention", ApplyDaysAsync), ActionButton("Clear unpinned history", ClearHistoryAsync))
-                }})
-            }
+            Spacing = 12, Children = { RustyUi.Pair(capture, keyboard, 700), Card(RustyUi.Pair(storage, expiry, 660)) }
         };
         AddPage("Privacy", "\uE72E", new ScrollViewer { Content = privacy }, async () =>
         {
@@ -297,7 +354,8 @@ public sealed partial class MainWindow
         if (hostDialog || hostClosing) return;
         var dialog = new ContentDialog
         {
-            XamlRoot = Root.XamlRoot, Title = $"Save {paths.Length} paths in one history item?",
+            XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme,
+            Title = paths.Length == 1 ? "Save this path?" : $"Save {paths.Length} paths in one history item?",
             Content = new StackPanel { Spacing = 12, Children = {
                 Paragraph("Only the paths will be saved. The original files must remain available. Clipboard capture stays unchanged."),
                 new ScrollViewer { MaxHeight = 320, Content = Paragraph(string.Join("\n", review.EnumerateArray().Select(p => p.ToString()))) } } },
@@ -325,19 +383,26 @@ public sealed partial class MainWindow
     private ListViewItem ClipRow(Clip clip, bool composing)
     {
         int number = picks.IndexOf(clip.Id);
-        string title = (number >= 0 ? $"{number + 1}. " : "") + clip.Title;
-        string metadata = $"{(clip.Pinned ? "Pinned  ·  " : "")}{clip.Kind}  ·  {clip.At.LocalDateTime:g}";
-        var labels = new StackPanel { Spacing = 3, Margin = new Thickness(0, 8, 0, 8) };
-        labels.Children.Add(Label(title));
-        labels.Children.Add(Caption(metadata));
+        string order = number >= 0 ? $"Compose item {number + 1}, " : "";
+        string kind = clip.Pinned ? $"Pinned {clip.Kind}" : clip.Kind;
+        string time = clip.At.LocalDateTime.ToString("g");
+        string description = $"{order}{clip.Title}, {kind}, {time}";
+        var title = RustyUi.Cell(clip.Title);
+        title.FontWeight = Microsoft.UI.Text.FontWeights.SemiBold;
+        var labels = new StackPanel { Spacing = 3, Margin = new Thickness(0, 7, 0, 7) };
+        labels.Children.Add(title);
+        labels.Children.Add(RustyUi.Cells((RustyUi.Cell(composing ? kind : clip.Kind, muted: true), 1),
+            (RustyUi.Cell(time, true, true), 1.65)));
         string glyph = clip.Kind switch { "Image" => "\uEB9F", "Files" => "\uE8B7", "Snippet" => "\uE943", _ => "\uE8D2" };
+        FrameworkElement marker = number >= 0 ? RustyUi.Badge($"{number + 1}") : new FontIcon { Glyph = glyph, FontSize = 17 };
+        marker.MinWidth = 30;
         var row = new ListViewItem
         {
-            Tag = clip, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Content = Row(new FontIcon { Glyph = glyph, FontSize = 18 }, labels,
-                new FontIcon { Glyph = clip.Pinned && !composing ? "\uE718" : "", FontSize = 13 })
+            Tag = clip, Style = StyleFor("ResultItem"),
+            Content = Row(marker, labels, new FontIcon { Glyph = clip.Pinned && !composing ? "\uE718" : "", FontSize = 13, Width = 14 })
         };
-        AutomationProperties.SetName(row, $"{title}, {metadata}");
+        AutomationProperties.SetName(row, description);
+        ToolTipService.SetToolTip(row, description);
         if (!composing)
         {
             var menu = new MenuFlyout();
@@ -398,6 +463,7 @@ public sealed partial class MainWindow
             if (picks.RemoveAll(id => !clips.ContainsKey(id)) != 0) Notify("Removed or expired items were dropped from Compose.");
             foreach (var clip in visible) history.Items.Add(ClipRow(clip, false));
             history.SelectedIndex = visible.Count == 0 ? -1 : Math.Max(0, visible.FindIndex(c => c.Id == previous));
+            if (prefer.HasValue && history.SelectedItem != null) history.ScrollIntoView(history.SelectedItem);
             libraryCount.Text = $"{visible.Count} of {clips.Count} saved  ·  {picks.Count} in Compose";
             int skipped = response.GetProperty("unreadable").GetInt32();
             if (skipped > 0) Notify($"{skipped} unreadable entries were left untouched.", InfoBarSeverity.Warning);
@@ -416,30 +482,68 @@ public sealed partial class MainWindow
         detail.Children.Clear();
         if (SelectedClip is not { } clip)
         {
-            detail.Children.Add(Heading(clips.Count == 0 ? "Keep a snippet ready" : "No matches"));
-            detail.Children.Add(Paragraph(clips.Count == 0
-                ? "Save a reply or command with New snippet. Capture is optional and can be enabled in Privacy."
-                : "Try another search or switch the filter to All."));
+            if (history.Items.Count > 0)
+            {
+                library.Show();
+                detail.Children.Add(RustyUi.Empty("\uE77F", "Select a clip", "Choose a saved item to preview or copy it."));
+            }
+            else if (clips.Count == 0)
+                library.Show(RustyUi.Empty("\uE943", "Keep a snippet ready",
+                    "Choose New snippet to save a reply or command. To save new copies automatically, enable capture in Privacy."));
+            else
+                library.Show(new StackPanel
+                {
+                    Spacing = 10, Children = {
+                        RustyUi.Empty("\uE721", "No matching clips", "Try a different title, phrase or path, or search all item types."),
+                        ActionButton("Clear search and filter", async () =>
+                        {
+                            searchTimer.Stop();
+                            updating = true;
+                            searchClips.Text = "";
+                            clipFilter.SelectedIndex = 0;
+                            updating = false;
+                            FocusSearch();
+                            await ReloadAsync();
+                        })
+                    }
+                });
             return;
         }
+        library.Show();
         detail.Children.Add(Caption("Loading preview…"));
         var value = await CallAsync(new { op = "detail", item = clip.Reference });
         if (ticket != detailTicket) return;
         detail.Children.Clear();
         var title = Heading(clip.Title);
         title.TextWrapping = TextWrapping.Wrap;
+        title.IsTextSelectionEnabled = true;
         detail.Children.Add(title);
-        detail.Children.Add(Caption(value.GetProperty("info").ToString()));
-        detail.Children.Add(Tools(ActionButton("Copy", () => CopyAsync(clip), true),
-            ActionButton(clip.Pinned ? "Unpin" : "Pin", () => PinAsync(clip)),
-            ActionButton(clip.Kind == "Snippet" ? "Edit" : "Rename", () => EditAsync(clip)),
-            ActionButton("Delete", () => RemoveAsync(clip))));
+        Button ClipAction(string glyph, string label, Func<Task> action)
+        {
+            var button = IconButton(glyph, label);
+            button.Click += async (_, _) => await GuardAsync(action);
+            return button;
+        }
+        var management = RustyUi.Toolbar(
+            ClipAction(clip.Pinned ? "\uE77A" : "\uE718", clip.Pinned ? "Unpin" : "Pin", () => PinAsync(clip)),
+            ClipAction("\uE70F", clip.Kind == "Snippet" ? "Edit snippet" : "Rename", () => EditAsync(clip)),
+            ClipAction("\uE74D", "Delete saved copy", () => RemoveAsync(clip)));
+        detail.Children.Add(Row(RustyUi.Badge(clip.Pinned ? $"Pinned {clip.Kind}" : clip.Kind),
+            Hint(value.GetProperty("info").ToString()), management));
+        var copy = ActionButton("Copy", () => CopyAsync(clip), true);
+        ToolTipService.SetToolTip(copy, "Copy the original (Enter)");
+        var actions = new List<UIElement> { copy };
         if (clip.IsText)
         {
-            detail.Children.Add(ActionButton(suggested == null ? "Smart Paste…" : $"Smart Paste…  ·  {suggested}",
-                () => SmartPasteAsync([clip.Reference], "None", suggested)));
-            detail.Children.Add(ActionButton(picks.Contains(clip.Id) ? "Remove from Compose" : "Add to Compose", () => TogglePickAsync(clip)));
+            var smart = ActionButton(suggested == null ? "Smart Paste…" : $"Smart Paste…  ·  {suggested}",
+                () => SmartPasteAsync([clip.Reference], "None", suggested));
+            var pick = ActionButton(picks.Contains(clip.Id) ? "Remove from Compose" : "Add to Compose", () => TogglePickAsync(clip));
+            ToolTipService.SetToolTip(smart, "Choose a destination and review the conversion (Ctrl+Enter)");
+            ToolTipService.SetToolTip(pick, "Toggle this item (Ctrl+Space). Open Compose with Ctrl+J.");
+            actions.Add(smart);
+            actions.Add(pick);
         }
+        detail.Children.Add(RustyUi.Toolbar(actions.ToArray()));
         if (value.TryGetProperty("png", out var png))
         {
             using var stream = new InMemoryRandomAccessStream();
@@ -453,9 +557,9 @@ public sealed partial class MainWindow
             if (ticket != detailTicket) return;
             var picture = new Image { Source = bitmap, MaxHeight = 420 };
             AutomationProperties.SetName(picture, clip.Title);
-            detail.Children.Add(picture);
+            detail.Children.Add(RustyUi.Inset(picture));
         }
-        else detail.Children.Add(Paragraph(value.GetProperty("text").ToString()));
+        else detail.Children.Add(RustyUi.Inset(Paragraph(value.GetProperty("text").ToString())));
     }
 
     private async Task EditAsync(Clip? clip)
@@ -472,7 +576,8 @@ public sealed partial class MainWindow
         var error = new TextBlock { TextWrapping = TextWrapping.Wrap };
         var dialog = new ContentDialog
         {
-            XamlRoot = Root.XamlRoot, Title = clip is null ? "New snippet" : snippet ? "Edit snippet" : "Rename",
+            XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme,
+            Title = clip is null ? "New snippet" : snippet ? "Edit snippet" : "Rename",
             PrimaryButtonText = "Save", CloseButtonText = "Cancel",
             Content = new StackPanel { Spacing = 12, Children = { title, body, error } }
         };
@@ -523,7 +628,7 @@ public sealed partial class MainWindow
     private static StackPanel RenderPaste(JsonElement preview)
     {
         var body = new StackPanel { Spacing = 8 };
-        body.Children.Add(Caption(preview.GetProperty("info").ToString()));
+        body.Children.Add(Hint(preview.GetProperty("info").ToString()));
         var plain = Paragraph(preview.GetProperty("text").ToString());
         if (preview.TryGetProperty("formatted", out var rich) && rich.ValueKind == JsonValueKind.Object)
         {
@@ -556,11 +661,16 @@ public sealed partial class MainWindow
     private async Task SmartPasteAsync(object[] items, string between, string? initial)
     {
         if (hostDialog || hostClosing || formats.Length == 0) return;
-        var format = new ComboBox { Header = "Destination", ItemsSource = formats, SelectedIndex = Math.Max(0, Array.IndexOf(formats, initial)) };
+        var format = new ComboBox
+        {
+            Header = "Destination", HorizontalAlignment = HorizontalAlignment.Stretch,
+            ItemsSource = formats, SelectedIndex = Math.Max(0, Array.IndexOf(formats, initial))
+        };
         var preview = new ScrollViewer { MaxHeight = Math.Max(180, Root.ActualHeight - 340) };
         var dialog = new ContentDialog
         {
-            XamlRoot = Root.XamlRoot, Title = "Smart Paste", CloseButtonText = "Cancel", PrimaryButtonText = "Copy",
+            XamlRoot = Root.XamlRoot, RequestedTheme = Root.RequestedTheme,
+            Title = "Smart Paste", CloseButtonText = "Cancel", PrimaryButtonText = "Copy",
             Content = new StackPanel { Spacing = 12, Children = { format, preview } }, DefaultButton = ContentDialogButton.Close
         };
         int generation = 0;
@@ -573,7 +683,7 @@ public sealed partial class MainWindow
             {
                 var value = await CallAsync(new { op = "prepare", items, separator = between, destination = format.SelectedItem });
                 if (ticket != generation) return;
-                preview.Content = RenderPaste(value);
+                preview.Content = RustyUi.Inset(RenderPaste(value));
                 dialog.PrimaryButtonText = $"Copy for {format.SelectedItem}";
                 dialog.IsPrimaryButtonEnabled = true;
             }
@@ -611,7 +721,11 @@ public sealed partial class MainWindow
         int index = select ?? ordered.SelectedIndex;
         ordered.Items.Clear();
         foreach (ulong id in picks) ordered.Items.Add(ClipRow(clips[id], true));
-        if (picks.Count > 0) ordered.SelectedIndex = Math.Clamp(index, 0, picks.Count - 1);
+        if (picks.Count > 0)
+        {
+            ordered.SelectedIndex = Math.Clamp(index, 0, picks.Count - 1);
+            if (select.HasValue) ordered.ScrollIntoView(ordered.SelectedItem);
+        }
         pickCount.Text = $"{picks.Count} selected  ·  session only";
         return PreviewPicksAsync();
     }
@@ -622,19 +736,24 @@ public sealed partial class MainWindow
         combined.Children.Clear();
         if (picks.Count == 0)
         {
-            combined.Children.Add(Heading("Build a combined copy"));
-            combined.Children.Add(Paragraph("Add text and snippets from the library, then reorder them here. Nothing is copied until you choose Copy."));
+            composer.Show(RustyUi.Empty("\uE8C8", "Build a combined copy",
+                "Select text or a snippet in the library and press Ctrl+Space. Return with Ctrl+J to reorder and preview your picks before copying."));
             return;
         }
+        composer.Show();
         var items = picks.Select(id => clips[id].Reference).ToArray();
         if (separator.SelectedItem is not string between || destination.SelectedItem is not string format) return;
         combined.Children.Add(Caption("Preparing preview…"));
         var preview = await CallAsync(new { op = "prepare", items, separator = between, destination = format });
         if (ticket != composeTicket) return;
         combined.Children.Clear();
-        combined.Children.Add(Tools(ActionButton("Copy as-is", () => CopyTextAsync(items, between, "Original"), true),
-            ActionButton("Smart Paste…", () => SmartPasteAsync(items, between, format == "Original" ? suggested : format))));
-        combined.Children.Add(RenderPaste(preview));
+        var copy = ActionButton("Copy as-is", () => CopyTextAsync(items, between, "Original"), format == "Original");
+        var convert = ActionButton("Smart Paste…", () => SmartPasteAsync(items, between, format == "Original" ? suggested : format), format != "Original");
+        ToolTipService.SetToolTip(copy, "Copy combined text without conversion (Ctrl+Shift+Enter)");
+        ToolTipService.SetToolTip(convert, "Review and copy for a destination (Ctrl+Enter)");
+        combined.Children.Add(RustyUi.Toolbar(copy, convert));
+        if (format != "Original") combined.Children.Add(Hint($"Use Smart Paste to confirm the {format} conversion. Copy as-is keeps the original text."));
+        combined.Children.Add(RustyUi.Inset(RenderPaste(preview)));
     }
 
     private async Task ChangeCaptureAsync()

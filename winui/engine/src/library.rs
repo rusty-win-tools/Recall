@@ -169,7 +169,7 @@ impl Library {
             .truncate(false)
             .open(dir.join("library.lock"))?;
         lock.try_lock()
-            .context("Close the other Recall preview before opening this library.")?;
+            .context("Close the other Recall window before opening this library.")?;
         let days = match fs::read(dir.join("retention")) {
             Ok(bytes) => bytes
                 .first()
