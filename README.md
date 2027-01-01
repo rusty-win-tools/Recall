@@ -170,8 +170,7 @@ For a self-contained build, run `.\release.ps1` from the repository root.
 It checks the Rust engine, publishes the WinUI project and verifies the ZIP
 under `dist`. The root Cargo project also contains the classic interface.
 GitHub Actions builds x64 and ARM64, checks the installers against the ZIPs,
-and publishes both formats and checksums only for the current approved PR
-merge on `main`.
+and publishes both formats and checksums only for the PR merge at the tip of `main`.
 
 ## Build from source
 
@@ -183,7 +182,7 @@ the WinUI package in `dist\Recall-windows-<arch>.zip`. The `ui` crate is include
 The default is native. For a cross-build, install the other MSVC libraries
 and Rust target, then add `-Architecture arm64` or `-Architecture x64`.
 Cross-builds compile tests without running them. GitHub Actions checks pull
-requests and `main` on both native architectures. Passing, approved PR merges to `main` publish
+requests and `main` on both native architectures. Passing PR merges to `main` publish
 a versioned GitHub Release. [Microsoft Store packaging and submission](https://github.com/rusty-win-tools/Recall/blob/main/store/README.md)
 are paused.
 
