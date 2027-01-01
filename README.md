@@ -140,6 +140,13 @@ Removing an entry does not change the system clipboard or delete an original fil
 Old unpinned history expires first. Pins and snippets survive cleanup; if they
 fill the library, remove some manually.
 
+## App updates
+
+**App updates > Check for updates** compares this copy with the latest stable release on GitHub.
+Turn on **Check automatically** for daily checks while the app is open and an in-app notice for each new version.
+Checks are optional and off by default. They request only this app's public release address, never upload
+your files or install anything. Check preferences and results are saved locally.
+
 ## Worksets and offline guide
 
 Open **Worksets** from the sidebar or press **Ctrl+Alt+J**. Search page names,
